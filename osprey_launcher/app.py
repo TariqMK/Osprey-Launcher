@@ -6,7 +6,7 @@ import os
 import sys
 from pathlib import Path
 
-from PySide6.QtCore import QMimeData, QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QMimeData, QPoint, QSize, Qt, Signal
 from PySide6.QtGui import (
     QAction,
     QColor,
@@ -97,6 +97,32 @@ def tile_size(show_name: bool, show_type: bool, size: int = DEFAULT_TILE_SIZE) -
     if show_name or show_type:
         return QSize(width, 96 + extra)
     return QSize(96 + extra, 96 + extra)
+
+
+def set_title_bar_dark(window: QWidget, dark: bool) -> bool:
+    """Make a window's title bar dark or light on Windows, to match the app's theme.
+
+    Qt colours the title bar from the Windows setting, not the app's own theme.
+    Other systems already match, so this does nothing there. Returns True if it was set.
+    """
+    if sys.platform != "win32":
+        return False
+    import ctypes
+
+    hwnd = int(window.winId())
+    value = ctypes.c_int(1 if dark else 0)
+    dwm = ctypes.windll.dwmapi
+    # DWMWA_USE_IMMERSIVE_DARK_MODE is 20, or 19 on Windows 10 before version 20H1.
+    for attribute in (20, 19):
+        result = dwm.DwmSetWindowAttribute(
+            hwnd, attribute, ctypes.byref(value), ctypes.sizeof(value)
+        )
+        if result == 0:
+            # Redraw the frame now. Flags: SWP_NOSIZE | SWP_NOMOVE | SWP_NOZORDER
+            # | SWP_FRAMECHANGED | SWP_NOACTIVATE.
+            ctypes.windll.user32.SetWindowPos(hwnd, 0, 0, 0, 0, 0, 0x37)
+            return True
+    return False
 
 
 def short_location(path: str) -> str:
@@ -426,6 +452,11 @@ class TileGrid(QWidget):
         self._relayout()
 
 
+def _has_title_bar(widget: QWidget) -> bool:
+    """True for top-level windows and dialogs, not menus, tooltips or popups."""
+    return widget.isWindow() and widget.windowType() in (Qt.Window, Qt.Dialog)
+
+
 class MainWindow(QMainWindow):
     def __init__(self, store: Store, icons: IconCache):
         super().__init__()
@@ -455,6 +486,8 @@ class MainWindow(QMainWindow):
         QGuiApplication.styleHints().colorSchemeChanged.connect(
             lambda _s: self.apply_theme()
         )
+        # Dialogs open later, so give each one the theme's title bar as it opens.
+        QApplication.instance().installEventFilter(self)
 
         QShortcut(QKeySequence("Ctrl+K"), self, self._focus_search)
         QShortcut(QKeySequence("Ctrl+F"), self, self._focus_search)
@@ -628,6 +661,11 @@ class MainWindow(QMainWindow):
             palette.setColor(role, QColor(p[key]))
         app.setPalette(palette)
         app.setStyleSheet(stylesheet(p, self.mono))
+        dark = self.effective_scheme() == "dark"
+        set_title_bar_dark(self, dark)
+        for window in app.topLevelWidgets():
+            if window is not self and window.isVisible() and _has_title_bar(window):
+                set_title_bar_dark(window, dark)
 
         self.add_tab_button.setIcon(line_icon("plus", p["t2"]))
         self.add_button.setIcon(line_icon("plus", p["acc_ink"]))
@@ -774,6 +812,16 @@ class MainWindow(QMainWindow):
         self.store.set_display(**kwargs)
         self._update_view_icon()
         self.refresh()
+
+    def eventFilter(self, watched, event) -> bool:
+        if (
+            event.type() == QEvent.Show
+            and isinstance(watched, QWidget)
+            and watched is not self
+            and _has_title_bar(watched)
+        ):
+            set_title_bar_dark(watched, self.effective_scheme() == "dark")
+        return super().eventFilter(watched, event)
 
     def cycle_theme(self) -> None:
         index = THEME_ORDER.index(self.store.theme)

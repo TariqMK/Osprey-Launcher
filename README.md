@@ -253,6 +253,8 @@ Tiles get smaller when a label is hidden. With both labels off, only icons show.
 
 Select the theme button at the bottom right of the window. Each click changes the theme in this order: **System**, **Light**, **Dark**.
 
+On Windows, the title bar of the window and of its dialogs also follows the theme.
+
 ### Back up and restore
 
 After every change, Osprey Launcher saves a readable backup of all tabs and items. The backup is `osprey-backup.yaml` in the `OspreyLauncher-data` folder next to the app.
@@ -337,6 +339,14 @@ Check code style:
 ```
 
 **Note:** The grid tests build real Qt widgets. On a Linux machine with no display, install the Qt system libraries (`libegl1`, `libgl1`, `libxkbcommon0`, `libxkbcommon-x11-0`, `libfontconfig1`, `libdbus-1-3`) and run with `QT_QPA_PLATFORM=offscreen`.
+
+**Note:** On Windows, the tests give Qt's offscreen platform the Windows fonts by themselves (see `tests/conftest.py`). Without them, Qt measures text with a placeholder font and the width tests fail.
+
+Check a built app end to end. The script copies the app into a new, empty work folder and runs it on made-up data. It checks loading, the backup file and recovery from a broken data file:
+
+```bash
+python3 scripts/check_e2e.py --app "<path to the built app>"
+```
 
 </details>
 
