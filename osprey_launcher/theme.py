@@ -46,7 +46,14 @@ QToolTip {{ background: {p["card"]}; color: {p["t1"]}; border: 1px solid {p["hl"
 
 QWidget#header {{ background: {p["deep"]}; border-bottom: 1px solid {p["hl"]}; }}
 QLabel#wordmark {{ font-size: 15px; font-weight: 600; }}
-QLabel#version {{ color: {p["t3"]}; font-size: 12px; }}
+QPushButton#version {{
+    color: {p["t3"]}; font-size: 12px; background: transparent;
+    border: 1px solid transparent; border-radius: 4px; padding: 1px 5px;
+}}
+QPushButton#version:hover {{ background: {p["hover"]}; }}
+QPushButton#version:focus {{ border: 1px solid {p["acc"]}; }}
+QPushButton#version:disabled {{ color: {p["t3"]}; }}
+QPushButton#version[newerRelease="true"] {{ color: {p["acc"]}; }}
 
 QPushButton#tab {{
   background: transparent; color: {p["t2"]}; border: none; border-radius: 8px;

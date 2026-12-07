@@ -4,12 +4,14 @@ from __future__ import annotations
 
 import os
 import sys
+import threading
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QMimeData, QPoint, QSize, Qt, Signal
+from PySide6.QtCore import QEvent, QMimeData, QObject, QPoint, QSize, Qt, QUrl, Signal
 from PySide6.QtGui import (
     QAction,
     QColor,
+    QDesktopServices,
     QDrag,
     QFontDatabase,
     QFontMetrics,
@@ -42,7 +44,7 @@ from PySide6.QtWidgets import (
     QWidgetAction,
 )
 
-from . import __version__, launcher
+from . import __version__, launcher, update_check
 from .backup import BackupError
 from .backup import parse as parse_backup
 from .icons import ICON_SIZE, IconCache, app_icon, line_icon
@@ -481,6 +483,7 @@ class MainWindow(QMainWindow):
         column.addWidget(self.body, 1)
         self._build_body()
         column.addWidget(self._build_footer())
+        self._add_version()
 
         icons.site_icon_ready.connect(lambda _domain: self.refresh())
         QGuiApplication.styleHints().colorSchemeChanged.connect(
@@ -510,9 +513,9 @@ class MainWindow(QMainWindow):
 
         wordmark = QLabel("Osprey", objectName="wordmark")
         row.addWidget(wordmark)
-        version = QLabel(f"v{__version__}", objectName="version")
-        version.setToolTip(f"{APP_NAME} version {__version__}")
-        row.addWidget(version, 0, Qt.AlignBaseline)
+        self.header_row = (
+            row  # The version button goes after the wordmark, see _add_version.
+        )
         row.addSpacing(8)
 
         self.tab_row = QHBoxLayout()
@@ -548,6 +551,21 @@ class MainWindow(QMainWindow):
         self.add_button.setMenu(menu)
         row.addWidget(self.add_button)
         return header
+
+    def _add_version(self) -> None:
+        """Add the version next to the wordmark. It is the "Check for updates" button.
+
+        It is created after the rest of the window, so it comes after the main content in
+        the tab order and never takes the window's first focus. Its text stays the plain version.
+        """
+        button = QPushButton(f"v{__version__}", objectName="version")
+        button.setCursor(Qt.PointingHandCursor)
+        button.setToolTip("Check for updates")
+        button.setAccessibleName(f"Version v{__version__}")
+        button.setAccessibleDescription("Check GitHub for a newer release.")
+        button.clicked.connect(self.check_for_updates)
+        self.header_row.insertWidget(1, button, 0, Qt.AlignVCenter)
+        self.version_button = button
 
     def _build_body(self) -> None:
         layout = QVBoxLayout(self.body)
@@ -1288,6 +1306,64 @@ class MainWindow(QMainWindow):
                 self.store.move_item(item_id, self.current_tab_id, index)
         event.acceptProposedAction()
 
+    # Update check
+
+    def check_for_updates(self) -> None:
+        """Ask GitHub for the latest release on a background thread. Runs only when selected."""
+        button = self.version_button
+        if not button.isEnabled():
+            return  # A check is already running.
+        button.setEnabled(False)
+        button.setText("checking…")
+        runner = _UpdateRunner(self)
+        runner.succeeded.connect(self._update_found)
+        runner.failed.connect(self._update_failed)
+        self._update_runner = runner
+        runner.start()
+
+    def _update_done(self) -> None:
+        self.version_button.setText(f"v{__version__}")
+        self.version_button.setEnabled(True)
+        self._update_runner = None
+
+    def _update_found(self, info: update_check.UpdateInfo) -> None:
+        self._update_done()
+        if info.newer:
+            # Lasts until the app closes; nothing is saved.
+            self.version_button.setProperty("newerRelease", True)
+            self.version_button.style().unpolish(self.version_button)
+            self.version_button.style().polish(self.version_button)
+            self.version_button.setToolTip(
+                f"{info.latest} is available. Click for details."
+            )
+        headline, detail = update_check.summary(info)
+        box = QMessageBox(self)
+        box.setWindowTitle("Check for updates")
+        box.setIcon(QMessageBox.Information)
+        box.setText(headline)
+        box.setInformativeText(detail)
+        open_page = None
+        if info.offers_page:
+            if info.notes:
+                box.setDetailedText(info.notes)
+            open_page = box.addButton("Open release page", QMessageBox.AcceptRole)
+            box.setDefaultButton(open_page)
+        close = box.addButton(QMessageBox.Close)
+        if open_page is None:
+            box.setDefaultButton(close)
+        box.exec()
+        if open_page is not None and box.clickedButton() is open_page:
+            QDesktopServices.openUrl(QUrl(info.url))
+
+    def _update_failed(self, error: Exception) -> None:
+        self._update_done()
+        message = (
+            str(error)
+            if isinstance(error, update_check.UpdateError)
+            else f"The check failed: {error}"
+        )
+        QMessageBox.warning(self, "Check for updates", message)
+
     # Search
 
     def _focus_search(self) -> None:
@@ -1298,6 +1374,24 @@ class MainWindow(QMainWindow):
         if self.search.text():
             self.search.clear()
         self.search.clearFocus()
+
+
+class _UpdateRunner(QObject):
+    """Runs update_check.check() on a background thread and reports back on the UI thread."""
+
+    succeeded = Signal(object)
+    failed = Signal(object)
+
+    def start(self) -> None:
+        threading.Thread(target=self._run, daemon=True).start()
+
+    def _run(self) -> None:
+        try:
+            info = update_check.check(__version__)
+        except Exception as error:  # noqa: BLE001 - every failure is shown to the user.
+            self.failed.emit(error)
+        else:
+            self.succeeded.emit(info)
 
 
 def choose_data_dir(default: Path) -> Path | None:
@@ -1341,6 +1435,7 @@ def self_check() -> int:
         "YAML backup": parse_backup(dump(sample, ["i"], Path.cwd()), Path.cwd())[1]
         != [],
         "network": QNetworkAccessManager(app) is not None,
+        "update check certificates (truststore)": _truststore_ok(),
         "style sheet": bool(stylesheet(PALETTES["dark"], "monospace")),
     }
     ok = all(checks.values())
@@ -1349,6 +1444,17 @@ def self_check() -> int:
         for name, passed in checks.items():
             print(f"{'ok  ' if passed else 'FAIL'} {name}")
     return 0 if ok else 1
+
+
+def _truststore_ok() -> bool:
+    """Release builds (Python 3.10+) must bundle truststore for the update check."""
+    if sys.version_info < (3, 10):
+        return True  # truststore needs 3.10; source runs on 3.9 use Python's own check.
+    try:
+        import truststore  # noqa: F401
+    except ImportError:
+        return False
+    return True
 
 
 def main() -> int:

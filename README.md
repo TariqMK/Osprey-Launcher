@@ -76,12 +76,14 @@ Use the light theme, the dark theme, or follow your system setting.
 
 ## Privacy
 
-- The app works offline. All features except site icons work with no internet connection.
+- The app works offline. All features except site icons and the update check work with no internet connection.
 - The app has no telemetry, analytics, crash reporting or tracking.
 - No account is needed.
 - All data is stored in the `OspreyLauncher-data` folder next to the app. On macOS this folder is next to `Osprey Launcher.app`. Move the app and this folder together to keep your tabs and items.
 - The folder holds `launcher.json` (tabs, items and settings), `osprey-backup.yaml` (the readable backup) and `icons/` (saved site icons). The backup lists the full paths of your items. Keep this in mind before you share it.
-- The app makes one kind of network connection. When you add a link, it requests the site's icon from that site (`/apple-touch-icon.png`, then `/favicon.ico`). If the site redirects the request to another secure (HTTPS) address, the app follows it. It sends a normal web request with no personal data. The icon is saved in `OspreyLauncher-data/icons` and is not downloaded again.
+- The app makes two kinds of network connection. Neither sends personal data.
+- Site icons: when you add a link, it requests the site's icon from that site (`/apple-touch-icon.png`, then `/favicon.ico`). If the site redirects the request to another secure (HTTPS) address, the app follows it. It sends a normal web request with no personal data. The icon is saved in `OspreyLauncher-data/icons` and is not downloaded again.
+- Update check: when you select the version number, the app asks GitHub (api.github.com) for the latest release. It sends nothing else and nothing is downloaded. The app never checks by itself.
 - Opening a link opens it in your own browser. The app does not contact the site for this.
 
 ## Download
@@ -285,6 +287,17 @@ You can edit the backup in a text editor, for example to change names or positio
 **Caution:** The next change in the app overwrites `osprey-backup.yaml`. Restore your edits before you make other changes, or edit a copy and restore the copy.
 
 If the launcher data file is damaged, Osprey Launcher loads the backup when it starts and shows a message. The damaged file is kept in the data folder.
+
+### Check for updates
+
+1. Select the version number next to **Osprey** at the top left of the window.
+2. Read the result in the **Check for updates** dialog.
+3. If a newer version is available, select **Open release page** to download it in your browser.
+
+When a newer version is found, the version number shows in the accent colour until you close the app.
+
+> [!NOTE]
+> The app checks only when you select the version number. It does not download or install anything.
 
 ## For developers
 
