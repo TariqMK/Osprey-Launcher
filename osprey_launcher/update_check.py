@@ -152,6 +152,11 @@ def check(current: str = __version__) -> UpdateInfo:
         ) from None
     except (urllib.error.URLError, socket.timeout, TimeoutError, OSError) as error:
         reason = getattr(error, "reason", None) or error
+        if isinstance(reason, ssl.SSLCertVerificationError):
+            raise UpdateError(
+                "Can't check GitHub's security certificate. Check the computer's date and "
+                "time, and any antivirus or VPN that inspects web traffic."
+            ) from None
         raise UpdateError(
             f"Can't reach GitHub: {reason}. Check the internet connection."
         ) from None

@@ -198,8 +198,30 @@ def http_error(code):
             socket.timeout("timed out"),
             "Can't reach GitHub: timed out. Check the internet connection.",
         ),
+        (
+            urllib.error.URLError(
+                ssl.SSLCertVerificationError(1, "certificate verify failed")
+            ),
+            (
+                "Can't check GitHub's security certificate. Check the computer's date "
+                "and time, and any antivirus or VPN that inspects web traffic."
+            ),
+        ),
+        (
+            urllib.error.URLError(ssl.SSLError(1, "handshake failure")),
+            "Can't reach GitHub: handshake failure. Check the internet connection.",
+        ),
     ],
-    ids=["404", "403", "429", "500", "no-connection", "timeout"],
+    ids=[
+        "404",
+        "403",
+        "429",
+        "500",
+        "no-connection",
+        "timeout",
+        "certificate",
+        "other-tls",
+    ],
 )
 def test_errors_are_written_for_the_user(monkeypatch, error, message):
     stub(monkeypatch, error)
